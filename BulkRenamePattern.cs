@@ -70,4 +70,65 @@ public static class BulkRenamePattern
     }
 
     static int CountWildcards(string value) => value.Count(c => c == '*');
+
+    /// <summary>
+    /// Builds a find pattern suggestion for a set of song titles: the common prefix and common suffix
+    /// of all titles with a "*" wildcard in between (e.g. "Artist - * - Album"). The shared parts are
+    /// trimmed back to word boundaries, so the wildcard never swallows part of the varying segment.
+    /// Titles without anything in common just get "*".
+    /// </summary>
+    public static string SuggestFindPattern(IReadOnlyList<string> titles)
+    {
+        if (titles.Count == 0)
+            return "*";
+
+        string first = titles[0];
+
+        // Longest common prefix (character-wise, then trimmed back to the last word boundary).
+        int prefixLength = first.Length;
+        foreach (string title in titles)
+            prefixLength = Math.Min(prefixLength, CommonPrefixLength(first, title));
+        while (prefixLength > 0 && !IsBoundaryChar(first[prefixLength - 1]))
+            prefixLength--;
+
+        // Longest common suffix, but only over the part that is left in the shortest title after the
+        // prefix (prefix and suffix must not overlap) and trimmed to a word boundary as well. Shared
+        // suffixes that start in the middle of a word are dropped: the wildcard should capture them.
+        int minLength = first.Length;
+        foreach (string title in titles)
+            minLength = Math.Min(minLength, title.Length);
+        int suffixLimit = minLength - prefixLength;
+        int suffixLength = first.Length;
+        foreach (string title in titles)
+            suffixLength = Math.Min(suffixLength, CommonSuffixLength(first, title));
+        suffixLength = Math.Min(suffixLength, suffixLimit);
+        while (suffixLength > 0 && !IsBoundaryChar(first[first.Length - suffixLength]))
+            suffixLength--;
+
+        string prefix = first[..prefixLength];
+        string suffix = suffixLength > 0 ? first[^suffixLength..] : "";
+        return prefix + "*" + suffix;
+    }
+
+    static int CommonPrefixLength(string a, string b)
+    {
+        int maxLength = Math.Min(a.Length, b.Length);
+        int index = 0;
+        while (index < maxLength && a[index] == b[index])
+            index++;
+        return index;
+    }
+
+    static int CommonSuffixLength(string a, string b)
+    {
+        int maxLength = Math.Min(a.Length, b.Length);
+        int index = 0;
+        while (index < maxLength && a[a.Length - 1 - index] == b[b.Length - 1 - index])
+            index++;
+        return index;
+    }
+
+    static bool IsBoundaryChar(char c) =>
+        c == ' ' || c == '-' || c == '_' || c == '.' || c == ',' || c == '(' || c == ')' ||
+        c == '[' || c == ']' || c == '/' || c == '\\' || c == ':' || c == '|' || c == '&' || c == '+';
 }
