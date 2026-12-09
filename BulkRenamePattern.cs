@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace MusicPlayerSyncInterface;
 
@@ -70,6 +71,63 @@ public static class BulkRenamePattern
     }
 
     static int CountWildcards(string value) => value.Count(c => c == '*');
+
+    /// <summary>
+    /// Validates a regular-expression find/replacement pair; returns an error message for the user, or
+    /// null when they can be applied.
+    /// </summary>
+    public static string? ValidateRegex(string? findPattern, string? replacePattern)
+    {
+        string find = findPattern ?? "";
+        string replace = replacePattern ?? "";
+        if (find.Length == 0)
+            return "The search pattern must not be empty.";
+
+        try
+        {
+            var regex = new Regex(find);
+            // .NET only validates the replacement template when it is applied, so try it on an empty
+            // input to report e.g. references to undefined capture groups right away.
+            _ = regex.Replace(string.Empty, replace);
+        }
+        catch (ArgumentException ex)
+        {
+            return "Invalid regular expression: " + ex.Message;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Applies the regular expression to a song title. Returns the new title, or null when the title
+    /// does not match (the song is then skipped by the caller). The pattern is matched where it hits
+    /// (anchor it with ^ and $ to require a full-title match); capture groups are available to the
+    /// replacement as $1, $2, ${name}.
+    /// </summary>
+    public static string? ApplyRegex(string title, string findPattern, string replacePattern)
+    {
+        var regex = new Regex(findPattern);
+        if (!regex.IsMatch(title))
+            return null;
+        return regex.Replace(title, replacePattern ?? "");
+    }
+
+    /// <summary>
+    /// Builds a regular expression suggestion for a set of song titles: the common prefix and suffix
+    /// of the titles (see SuggestFindPattern), escaped as literals, with the varying part captured as
+    /// a "$1" group: "^Artist - (.*) - Album$".
+    /// </summary>
+    public static string SuggestRegexPattern(IReadOnlyList<string> titles)
+    {
+        string wildcardSuggestion = SuggestFindPattern(titles);
+        int wildcardIndex = wildcardSuggestion.IndexOf('*');
+        if (wildcardIndex < 0)
+            return Regex.Escape(wildcardSuggestion);
+
+        string prefix = wildcardSuggestion[..wildcardIndex];
+        string suffix = wildcardSuggestion[(wildcardIndex + 1)..];
+        return "^" + Regex.Escape(prefix) + "(.*)" + Regex.Escape(suffix) + "$";
+    }
 
     /// <summary>
     /// Builds a find pattern suggestion for a set of song titles: the common prefix and common suffix
